@@ -567,7 +567,7 @@ MCPTool(
 When `parameters` is supplied, `MCPTool` automatically synthesizes the standard `inputSchema` object during model validation.
 
 #### Core Tool Catalog
-The default registry registers 6 production tools:
+The default registry registers 7 production tools:
 
 | Tool Name | Subsystem Target | Core Functionality |
 | :--- | :--- | :--- |
@@ -577,6 +577,7 @@ The default registry registers 6 production tools:
 | **`rag_stress_test`** | `MonteCarloStressTester` | Monte Carlo macroeconomic and micro shock stress testing across 6 scenarios. |
 | **`rag_feature_stats`** | `ParquetFeatureStore` | Inspects feature definitions, schemas, and storage footprints across feature groups. |
 | **`rag_cache_lookup`** | `SemanticCache` | Direct semantic cache retrieval, entry eviction, and hit-rate telemetry inspection. |
+| **`rag_swarm_evaluate`** | `AgentSwarmOrchestrator` | Multi-agent swarm DAG workflow coordinating parallel auditing, evaluation, quantitative risk modeling, and synthesis. |
 
 ---
 
@@ -665,4 +666,185 @@ A thread-safe publish-subscribe bus distributes events across topics:
 - `evaluations`: Emits full evaluation payloads on every completed `rag_evaluate` call.
 - `tools/<name>`: Emits execution logs for individual tools.
 - `*`: Wildcard broadcast listener delivering real-time telemetry to connected observers and dashboards.
+
+---
+
+## 10. Multi-Agent Swarm Orchestration & DAG Workflow Architecture
+
+The multi-agent swarm subsystem (`production_rag_evaluation.agents`) orchestrates specialized autonomous agents to collaboratively audit, benchmark, risk-model, and synthesize financial RAG evaluations. It replaces monolithic linear pipelines with a modular Directed Acyclic Graph (DAG) state machine, barrier synchronization, inter-agent messaging, and enterprise integration bridges.
+
+```
++---------------------------------------------------------------------------------------------------+
+|                                  Inbound RAG Query & Context                                      |
++-------------------------------------------------+-------------------------------------------------+
+                                                  |
+                                                  v
++---------------------------------------------------------------------------------------------------+
+|                                 PlannerAgent (DAG Construction)                                   |
+|   Constructs WorkflowPlan G = (V, E), maps step dependencies, and validates DAG acyclicity via DFS|
++-------------------------------------------------+-------------------------------------------------+
+                                                  |
+                    +-----------------------------+-----------------------------+
+                    | Barrier 1: Parallel Execution                             |
+                    v                                                           v
++---------------------------------------+   +-------------------------------------------------------+
+|             AuditorAgent              |   |                    EvaluatorAgent                     |
+|  - Hallucination detection            |   |  - Faithfulness, relevance, recall, precision scores  |
+|  - Directional contradiction audits   |   |  - Citation grounding verification                    |
+|  - Severity classification (CRITICAL) |   |  - Target verification                                |
++-------------------+-------------------+   +---------------------------+---------------------------+
+                    |                                                   |
+                    +-----------------------------+---------------------+
+                                                  | Barrier 2: Sequential Dependency
+                                                  v
++---------------------------------------------------------------------------------------------------+
+|                                       RiskAnalystAgent                                            |
+|   - Financial portfolio risk metrics (Sharpe, Sortino, Calmar, Cornish-Fisher VaR)               |
+|   - Monte Carlo stress testing & hallucination breach probability estimation                      |
++-------------------------------------------------+-------------------------------------------------+
+                                                  |
+                                                  v Barrier 3: Final Synthesis
++---------------------------------------------------------------------------------------------------+
+|                                       SynthesizerAgent                                            |
+|   - Cross-agent evidence aggregation & conflict resolution                                        |
+|   - Composite RAG Health Score formulation                                                        |
+|   - Compliance gating (APPROVED / FLAGGED) & actionable remediation recommendations               |
++-------------------------------------------------+-------------------------------------------------+
+                                                  |
+                                                  v
++---------------------------------------------------------------------------------------------------+
+|                        AgentWorkflowIntegrationHandler & Telemetry Bridges                        |
+|   - Inter-Agent Message Broker (AgentMessageBroker with audit log)                                |
+|   - Event Dispatcher (WorkflowEventDispatcher pub/sub)                                            |
+|   - Risk Telemetry Bridge (automated alerts on critical findings & drawdowns)                     |
+|   - Parquet Feature Store & Semantic Cache persistence                                            |
++---------------------------------------------------------------------------------------------------+
+```
+
+### 10.1 Swarm Composition & Specialized Agent Roles
+
+Each agent inherits from `BaseAgent`, maintaining private lifecycle status (`IDLE`, `BUSY`, `COMPLETED`, `FAILED`, `WAITING`), an inter-agent message inbox, and isolated execution timers.
+
+1. **`PlannerAgent` (`AgentRole.PLANNER`)**:
+   - Analyzes inbound query characteristics, retrieved chunk counts, financial return availability, and evaluation mode (`FAST`, `THOROUGH`, `FINANCIAL_STRICT`, `AUDIT`).
+   - Compiles a `WorkflowPlan` with discrete `WorkflowStep` nodes and explicit dependency edges.
+2. **`AuditorAgent` (`AgentRole.AUDITOR`)**:
+   - Executes deep financial hallucination analysis using `HallucinationDetector`.
+   - Dissects answer claims against retrieved SEC 10-K / earnings chunks to uncover numerical distortions, directional contradictions, and temporal misalignments.
+   - Emits structured `HallucinationFinding` entries classified by severity (`LOW`, `MEDIUM`, `HIGH`, `CRITICAL`).
+3. **`EvaluatorAgent` (`AgentRole.EVALUATOR`)**:
+   - Computes core RAG evaluation metrics using `RAGEvaluator`.
+   - Derives normalized faithfulness, answer relevance, context recall, context precision, and citation grounding scores ($S \in [0.0, 1.0]$).
+4. **`RiskAnalystAgent` (`AgentRole.RISK_ANALYST`)**:
+   - Computes institutional portfolio risk ratios via `FinancialRiskEngine` (Sharpe, Sortino, Calmar, Max Drawdown, Cornish-Fisher VaR/CVaR).
+   - Simulates downstream portfolio vulnerability via `MonteCarloStressTester`, computing empirical hallucination breach probabilities under volatility shocks.
+5. **`SynthesizerAgent` (`AgentRole.SYNTHESIZER`)**:
+   - Aggregates upstream outputs from auditor, evaluator, and risk analyst steps.
+   - Computes composite RAG health score and determines final compliance status (`APPROVED` vs `FLAGGED`).
+   - Formulates human-readable executive summaries and actionable operational recommendations.
+
+---
+
+### 10.2 Workflow Plan DAG & Topological Barrier Execution
+
+A workflow is formally defined as a directed acyclic graph $G = (V, E)$, where vertices $v \in V$ represent `WorkflowStep` instances and directed edges $(u, v) \in E$ represent dependency constraints ($v$ cannot execute until $u$ completes).
+
+#### DAG Validation & Cycle Prevention
+The `WorkflowPlan.validate_dag()` method verifies graph integrity using Depth-First Search (DFS) three-color traversal ($O(|V| + |E|)$):
+- **White (0)**: Unvisited vertex.
+- **Gray (1)**: Currently visiting (active in DFS recursion stack). A back-edge to a gray vertex indicates a dependency cycle and triggers immediate plan rejection.
+- **Black (2)**: Fully explored vertex.
+
+#### Topological Barrier Synchronization
+The `AgentSwarmOrchestrator` resolves dependencies across execution barriers:
+1. Steps with zero unresolved dependencies are identified:
+   $$\text{ReadySteps} = \{s \in V \mid \forall d \in \text{dependencies}(s),\, \text{status}(d) = \text{COMPLETED}\}$$
+2. Ready steps configured with `StepExecutionMode.PARALLEL` are dispatched concurrently using a Python `ThreadPoolExecutor` bounded by `concurrency_limit` (default: 5):
+   $$T_{\text{barrier}} = \max_{s \in \text{ReadySteps}} t_{\text{exec}}(s)$$
+3. Outputs are captured in thread-safe shared step result dictionaries. Dependent downstream steps (`StepExecutionMode.SEQUENTIAL`) receive merged upstream outputs as inputs.
+
+---
+
+### 10.3 Inter-Agent Communication Bus (`AgentMessageBroker`)
+
+Autonomous swarm agents communicate via strongly-typed `AgentMessage` records routed by the `AgentMessageBroker`.
+
+#### Message Envelope Specification
+```python
+AgentMessage(
+    message_id="msg-...",
+    sender="auditor-agent",
+    receiver="synthesizer-agent",  # Or "*" for broadcast
+    role=AgentRole.AUDITOR,
+    content="Audit complete: 0 findings detected.",
+    payload={"finding_count": 0, "has_critical": False},
+    timestamp=utc_now(),
+)
+```
+
+#### Routing Modes
+- **Point-to-Point Routing**: Direct inbox delivery to the designated target agent in `AgentRegistry`.
+- **Swarm Broadcast (`receiver="*"`)**: Dispatches identical message payloads to all active agents in the registry except the originating sender.
+- **Message Audit History**: Bounded FIFO audit trail buffer ($N = 1000$) enabling forensic replay and operational debugging.
+
+---
+
+### 10.4 Lifecycle Event Dispatching & Telemetry Bridges
+
+The swarm architecture maintains comprehensive real-time observability through decoupled pub/sub events and risk telemetry bridges.
+
+#### Event Dispatcher (`WorkflowEventDispatcher`)
+Subscribers register callbacks for specific lifecycle topics or wildcard matching (`*`):
+- `workflow_started`: Emitted upon plan initialization with plan metadata and step counts.
+- `step_started`: Emitted immediately prior to agent execution with step identifiers and inputs.
+- `step_completed`: Emitted upon successful step completion with execution duration and outputs.
+- `workflow_completed`: Emitted after synthesizer finalization with consolidated results.
+- `workflow_failed`: Emitted on unhandled exceptions or DAG validation errors.
+
+#### Risk Telemetry Bridge (`WorkflowTelemetryBridge`)
+Automatically inspects completed workflow outcomes and dispatches operational alerts into `RiskTelemetryCollector`:
+1. **Critical Hallucination Alert**: Triggers `AlertSeverity.CRITICAL` if any `Severity.CRITICAL` or `Severity.HIGH` findings are uncovered by the auditor.
+2. **Extreme Drawdown Alert**: Triggers `AlertSeverity.WARNING` if quantitative portfolio maximum drawdown exceeds $20\%$.
+3. **Rolling Evaluation Recording**: Records faithfulness, relevance, precision, and recall into rolling time-series windows for automated Welch's t-test drift detection.
+
+---
+
+### 10.5 Enterprise Subsystem Integration (`AgentWorkflowIntegrationHandler`)
+
+The `AgentWorkflowIntegrationHandler` acts as the enterprise facade uniting swarm orchestration with the broader platform subsystems:
+
+```
++---------------------------------------------------------------------------------------------------+
+|                                 AgentWorkflowIntegrationHandler                                   |
+|                                                                                                   |
+|   1. Cache Lookup        --> Check SemanticCache for exact or semantic cosine match              |
+|   2. DAG Execution       --> Dispatch AgentSwarmOrchestrator over ThreadPoolExecutor              |
+|   3. Telemetry Bridge    --> Check thresholds & fire alerts to RiskTelemetryCollector             |
+|   4. Feature Storage     --> Write structured FeatureRecord into ParquetFeatureStore              |
+|   5. Cache Ingestion     --> Populate SemanticCache with evaluated metrics                        |
++---------------------------------------------------------------------------------------------------+
+```
+
+#### Composite RAG Health Score Formulation
+The `SynthesizerAgent` derives an institutional composite score $H \in [0.0, 1.0]$ balancing factual accuracy, query alignment, audit findings, and financial portfolio health:
+
+$$H = 0.40 \cdot S_{\text{faithfulness}} + 0.25 \cdot S_{\text{relevance}} + 0.20 \cdot \left(1.0 - \min(1.0,\, 0.20 \cdot N_{\text{findings}})\right) + 0.15 \cdot \text{Sharpe}_{\text{norm}}$$
+
+where normalized Sharpe ratio is bounded:
+$$\text{Sharpe}_{\text{norm}} = \max\left(0.0,\, \min\left(1.0,\, \frac{\text{Sharpe} + 1.0}{3.0}\right)\right)$$
+
+#### Compliance Gate Decision Logic
+- **`APPROVED`**: Granted if $S_{\text{faithfulness}} \ge \tau_{\text{faithfulness}}$, $N_{\text{critical}} = 0$, and no high-severity distortions are present.
+- **`FLAGGED`**: Triggered if faithfulness falls below threshold or any critical financial distortion is detected, halting automated trading and routing to human compliance.
+
+---
+
+### 10.6 Concurrency Management & Safety Policies
+
+Runtime swarm execution is governed by `AgentWorkflowConfig`:
+- **`concurrency_limit`**: Caps concurrent worker threads in `ThreadPoolExecutor` (default: 5) to prevent resource contention.
+- **`timeout_seconds`**: Maximum allowable duration for end-to-end workflow completion before raising `TimeoutError` (default: 60.0s).
+- **`halt_on_high_severity_hallucination`**: When enabled, immediately cancels downstream steps if the auditor flags critical or high-severity distortions, preventing ungrounded data from entering risk analytics.
+- **`auto_retry_failed_steps` & `max_retries`**: Enables transient failure recovery with configurable exponential backoff.
+
 

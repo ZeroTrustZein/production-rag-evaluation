@@ -19,6 +19,7 @@ Comprehensive reference for all public classes, functions, schemas, protocols, a
 - [11. CLI Commands & Options (`cli.main`)](#11-cli-commands--options-climain)
 - [12. Feature Store & Streaming Pipeline (`production_rag_evaluation.features`)](#12-feature-store--streaming-pipeline-production_rag_evaluationfeatures)
 - [13. Model Context Protocol (MCP) Integration (`production_rag_evaluation.mcp`)](#13-model-context-protocol-mcp-integration-production_rag_evaluationmcp)
+- [14. Multi-Agent Swarm & Workflow Subsystem (`production_rag_evaluation.agents`)](#14-multi-agent-swarm--workflow-subsystem-production_rag_evaluationagents)
 
 ---
 
@@ -36,6 +37,30 @@ from production_rag_evaluation import (
     FinancialRiskEngine,
     MonteCarloStressTester,
     RiskTelemetryCollector,
+    # Multi-Agent Swarm & Orchestration
+    create_default_orchestrator,
+    get_default_agent_registry,
+    AgentSwarmOrchestrator,
+    AgentWorkflowIntegrationHandler,
+    AgentMessageBroker,
+    WorkflowEventDispatcher,
+    WorkflowTelemetryBridge,
+    AgentRegistry,
+    BaseAgent,
+    PlannerAgent,
+    EvaluatorAgent,
+    AuditorAgent,
+    RiskAnalystAgent,
+    SynthesizerAgent,
+    WorkflowPlan,
+    WorkflowStep,
+    WorkflowExecutionResult,
+    AgentMessage,
+    AgentWorkflowConfig,
+    AgentRole,
+    AgentStatus,
+    WorkflowStatus,
+    StepExecutionMode,
     # Schemas
     DocumentChunk,
     Citation,
@@ -547,6 +572,9 @@ CLI entry points: `rag-eval` or `production-rag-eval`.
 | `mcp list-resources` | Lists all exposed virtual MCP resources and `rag://` URIs. |
 | `mcp list-prompts` | Lists all exposed parameterized financial audit prompt templates. |
 | `mcp call-tool` | Executes an MCP tool directly via CLI with arguments. |
+| `swarm list-agents` / `agent list-agents` | Lists all registered specialized agents in the swarm registry. |
+| `swarm plan` / `agent plan` | Constructs and displays/exports workflow DAG execution plans. |
+| `swarm run` / `agent run` | Executes full multi-agent swarm evaluation DAG with parallel steps, financial metrics, hallucination auditing, risk analytics, and synthesizer decision output. |
 
 ---
 
@@ -856,7 +884,7 @@ Coordinates tool registration, discovery, and execution.
 - **`get_execution_stats(tool_name: Optional[str] = None) -> Union[Optional[ToolExecutionStats], Dict[str, ToolExecutionStats]]`**: Returns runtime execution statistics.
 
 #### Helper
-- **`get_default_tool_registry() -> MCPToolRegistry`**: Returns a pre-populated registry with all 6 standard tools:
+- **`get_default_tool_registry() -> MCPToolRegistry`**: Returns a pre-populated registry with all 7 standard tools:
 
 | Tool Name | Description | Key Arguments |
 | :--- | :--- | :--- |
@@ -866,6 +894,7 @@ Coordinates tool registration, discovery, and execution.
 | **`rag_stress_test`** | Monte Carlo shock simulations. | `returns`, `num_simulations`, `scenario`, `confidence_interval` |
 | **`rag_feature_stats`** | Schema and Parquet storage metrics. | `feature_group`, `store_path` |
 | **`rag_cache_lookup`** | Semantic cache query and eviction. | `query_text`, `action` (`GET`, `STATS`, `CLEAR`) |
+| **`rag_swarm_evaluate`** | Multi-agent swarm DAG workflow evaluation. | `query_text`, `generated_answer`, `context_chunks`, `ticker`, `returns`, `mode` |
 
 ---
 
@@ -1009,4 +1038,234 @@ The following typing protocols define swappable interfaces across the MCP subsys
 - **`MCPPromptRegistryProtocol`**: Interface for prompt registration and rendering.
 - **`MCPSessionHandlerProtocol`**: Interface for session tracking and authentication.
 - **`MCPIntegrationHandlerProtocol`**: Interface for unified tool execution and telemetry recording.
+
+---
+
+## 14. Multi-Agent Swarm & Workflow Subsystem (`production_rag_evaluation.agents`)
+
+The `agents` subsystem provides autonomous multi-agent workflow orchestration, DAG plan scheduling, inter-agent messaging, event dispatching, and enterprise integration bridges for institutional financial RAG auditing.
+
+### 14.1 Enumerations & Data Models (`agents.models`)
+
+#### `AgentRole` (Enum)
+Specialized functional roles within the swarm:
+- `PLANNER = "planner"`: Decomposes queries and constructs workflow DAGs.
+- `EVALUATOR = "evaluator"`: Measures faithfulness, relevance, recall, precision, and grounding.
+- `AUDITOR = "auditor"`: Uncovers numerical distortions, directional contradictions, and severity findings.
+- `RISK_ANALYST = "risk_analyst"`: Computes Sharpe, Sortino, Drawdown, VaR, and stress simulations.
+- `SYNTHESIZER = "synthesizer"`: Aggregates upstream findings, computes health scores, and recommends actions.
+- `COORDINATOR = "coordinator"`: Generic supervisor role for extended topologies.
+
+#### `AgentStatus` (Enum)
+Operational states of an agent:
+- `IDLE = "idle"`, `BUSY = "busy"`, `COMPLETED = "completed"`, `FAILED = "failed"`, `WAITING = "waiting"`.
+
+#### `WorkflowStatus` (Enum)
+Lifecycle execution states of workflow steps and overall workflow:
+- `PENDING = "pending"`, `RUNNING = "running"`, `COMPLETED = "completed"`, `FAILED = "failed"`, `SKIPPED = "skipped"`, `CANCELLED = "cancelled"`.
+
+#### `StepExecutionMode` (Enum)
+Dependency execution semantics:
+- `SEQUENTIAL = "sequential"`: Executes after direct upstream dependencies complete.
+- `PARALLEL = "parallel"`: Dispatched concurrently across thread pool barriers.
+- `CONDITIONAL = "conditional"`: Evaluates execution predicates dynamically.
+
+#### `AgentWorkflowConfig` (Pydantic Model)
+Execution tuning parameters:
+- `concurrency_limit: int = 5`: Maximum parallel threads for concurrent step dispatching.
+- `timeout_seconds: float = 60.0`: End-to-end execution timeout cap.
+- `halt_on_high_severity_hallucination: bool = False`: Aborts subsequent steps if critical or high hallucinations occur.
+- `auto_retry_failed_steps: bool = False`: Retries transient step failures automatically.
+- `max_retries: int = 2`: Maximum retry attempts per step.
+- `backoff_factor: float = 0.5`: Multiplicative exponential backoff delay factor.
+
+#### `AgentMessage` (Pydantic Model)
+Inter-agent message envelope:
+- `message_id: str`: Unique message identifier (UUID).
+- `sender: str`: Name of dispatching agent.
+- `receiver: str`: Name of target recipient agent, or `"*"` for broadcast.
+- `role: AgentRole`: Functional role of sender.
+- `content: str`: Human-readable message summary.
+- `payload: Dict[str, Any]`: Structured dictionary payload.
+- `timestamp: datetime`: UTC dispatch timestamp.
+
+#### `WorkflowStep` (Pydantic Model)
+Individual node within a workflow DAG:
+- `step_id: str`: Unique node UUID.
+- `name: str`: Descriptive step label.
+- `agent_role: AgentRole`: Target role assigned to execute this step.
+- `mode: StepExecutionMode`: Execution semantics (`SEQUENTIAL` or `PARALLEL`).
+- `dependencies: List[str]`: List of upstream `step_id` prerequisites.
+- `status: WorkflowStatus`: Execution state.
+- `inputs: Dict[str, Any]`: Input parameters passed to agent `execute()`.
+- `outputs: Dict[str, Any]`: Execution output dictionary populated by agent.
+- `error: Optional[str]`: Error description if failed.
+- `execution_time_ms: float`: Duration of step execution in milliseconds.
+
+#### `WorkflowPlan` (Pydantic Model)
+Topological graph plan:
+- `plan_id: str`: Unique plan UUID.
+- `query_id: str`: Associated query ID.
+- `ticker: Optional[str]`: Target asset ticker.
+- `steps: List[WorkflowStep]`: Complete collection of DAG steps.
+- `created_at: datetime`: Plan compilation timestamp.
+- `estimated_duration_ms: float`: Projected execution duration.
+- **`get_step(step_id: str) -> Optional[WorkflowStep]`**: Lookup step by ID.
+- **`get_steps_for_role(role: AgentRole) -> List[WorkflowStep]`**: Filter steps assigned to a role.
+- **`get_initial_steps() -> List[WorkflowStep]`**: Return steps with zero dependencies.
+- **`validate_dag() -> tuple[bool, Optional[str]]`**: Verifies graph acyclicity and dependency existence via DFS.
+
+#### `WorkflowExecutionResult` (Pydantic Model)
+Consolidated outcome of executed workflow:
+- `workflow_id: str`: Execution run UUID.
+- `status: WorkflowStatus`: Overall completion status.
+- `plan: WorkflowPlan`: Executed workflow plan.
+- `step_results: Dict[str, Dict[str, Any]]`: Mapping of step name to output dictionary.
+- `metrics: Optional[EvaluationMetrics]`: Evaluator agent's RAG metrics.
+- `findings: List[HallucinationFinding]`: Auditor agent's hallucination findings.
+- `risk_metrics: Optional[RiskMetrics]`: Risk analyst's quantitative ratios.
+- `summary: Optional[str]`: Synthesizer's executive summary.
+- `recommendations: List[str]`: Synthesizer's actionable recommendations.
+- `total_execution_time_ms: float`: Total elapsed runtime.
+- `error: Optional[str]`: Top-level error message if failed.
+
+---
+
+### 14.2 Agent Base Class & Registry (`agents.base`)
+
+#### Class: `BaseAgent`
+Abstract foundational class defining agent contracts:
+```python
+BaseAgent(name: str, role: AgentRole)
+```
+- **`reset() -> None`**: Resets status to `IDLE` and flushes inbox.
+- **`receive_message(message: AgentMessage) -> None`**: Buffers incoming message into `inbox`.
+- **`send_message(receiver: str, content: str, payload: Optional[Dict[str, Any]] = None) -> AgentMessage`**: Composes addressed message.
+- **`to_dict() -> Dict[str, Any]`**: Serializes status, inbox count, and last execution duration.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`** *(abstract)*: Executes assigned work.
+
+#### Class: `AgentRegistry`
+Thread-safe container managing agent instances:
+- **`register(agent: BaseAgent) -> None`**: Registers agent.
+- **`get(name: str) -> Optional[BaseAgent]`**: Retrieves agent by name.
+- **`get_by_role(role: AgentRole) -> List[BaseAgent]`**: Retrieves agents by role.
+- **`list_agents() -> List[Dict[str, Any]]`**: Serializes all registered agents.
+- **`unregister(name: str) -> Optional[BaseAgent]`**: Removes agent by name.
+- **`get_active_agents() -> List[BaseAgent]`**: Retrieves non-failed agents.
+- **`count() -> int`**: Count of registered agents.
+
+#### Helper
+- **`get_default_agent_registry() -> AgentRegistry`**: Returns global default registry populated with standard specialized agents.
+
+---
+
+### 14.3 Specialized Swarm Agents (`agents.specialized`)
+
+#### Class: `PlannerAgent`
+Decomposes requirements into structured DAG workflow plans.
+- **`plan(query: RAGQuery, response: RAGResponse, returns: Optional[np.ndarray] = None, evaluation_mode: EvaluationMode = EvaluationMode.THOROUGH) -> WorkflowPlan`**:
+  Constructs multi-step plan: parallel auditor + evaluator $\to$ risk analyst $\to$ synthesizer.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**: Generates and attaches plan to context.
+
+#### Class: `EvaluatorAgent`
+Computes core RAG evaluation metrics using `RAGEvaluator`.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**: Returns faithfulness, relevance, context recall, and pass status. Dispatches status message to `synthesizer-agent`.
+
+#### Class: `AuditorAgent`
+Deep financial hallucination auditing using `HallucinationDetector`.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**: Audits response claims against retrieved chunks, categorizing findings by severity.
+
+#### Class: `RiskAnalystAgent`
+Portfolio risk modeling and Monte Carlo stress testing.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**: Calculates Sharpe, Sortino, Calmar, Cornish-Fisher VaR, and stress-simulates empirical breach probabilities.
+
+#### Class: `SynthesizerAgent`
+Consolidates cross-agent findings into executive reporting.
+- **`execute(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**:
+  Calculates composite health score, evaluates compliance gate (`APPROVED` vs `FLAGGED`), and compiles operational recommendations.
+
+---
+
+### 14.4 Swarm Orchestrator (`agents.orchestrator`)
+
+#### Class: `AgentSwarmOrchestrator`
+Coordinates DAG workflow execution and thread pool concurrency.
+```python
+AgentSwarmOrchestrator(
+    registry: Optional[AgentRegistry] = None,
+    config: Optional[AgentWorkflowConfig] = None,
+    event_dispatcher: Optional[WorkflowEventDispatcher] = None,
+    message_broker: Optional[AgentMessageBroker] = None,
+)
+```
+- **`create_plan(query: RAGQuery, response: RAGResponse, returns: Optional[np.ndarray] = None, evaluation_mode: EvaluationMode = EvaluationMode.THOROUGH) -> WorkflowPlan`**:
+  Invokes planner agent to compile valid DAG plan.
+- **`execute_workflow(query: RAGQuery, response: RAGResponse, returns: Optional[np.ndarray] = None, plan: Optional[WorkflowPlan] = None) -> WorkflowExecutionResult`**:
+  Executes workflow plan respecting dependency barriers, parallel steps, message routing, and event publishing.
+- **`execute_step(step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]`**:
+  Executes isolated step with automatic retry and timing metrics.
+
+#### Factory Function
+```python
+create_default_orchestrator(
+    config: Optional[AgentWorkflowConfig] = None,
+    event_dispatcher: Optional[WorkflowEventDispatcher] = None,
+    message_broker: Optional[AgentMessageBroker] = None,
+) -> AgentSwarmOrchestrator
+```
+
+---
+
+### 14.5 Handlers, Messaging & Telemetry Bridges (`agents.handlers`)
+
+#### Class: `WorkflowEventDispatcher`
+In-memory pub/sub bus for workflow lifecycle events (`workflow_started`, `step_started`, `step_completed`, `workflow_completed`, `workflow_failed`).
+- **`subscribe(event: str, callback: Callable[[str, Dict[str, Any]], None]) -> None`**: Registers subscriber callback.
+- **`unsubscribe(event: str, callback: Callable[[str, Dict[str, Any]], None]) -> bool`**: Removes subscriber.
+- **`publish(event: str, payload: Dict[str, Any]) -> int`**: Dispatches event to exact and wildcard subscribers.
+- **`clear() -> None`**: Flushes all subscribers.
+
+#### Class: `AgentMessageBroker`
+Routes inter-agent messages and maintains forensic audit history.
+- **`route_message(message: AgentMessage, registry: AgentRegistry) -> bool`**: Routes message to recipient inbox or broadcasts (`*`).
+- **`route_batch(messages: List[AgentMessage], registry: AgentRegistry) -> int`**: Routes batch of messages.
+- **`get_history(sender: Optional[str] = None, receiver: Optional[str] = None, role: Optional[AgentRole] = None) -> List[AgentMessage]`**: Fetches filtered audit history.
+- **`clear() -> None`**: Purges history.
+
+#### Class: `WorkflowTelemetryBridge`
+Inspects workflow results and bridges alerts into `RiskTelemetryCollector`.
+- **`record_workflow_result(result: WorkflowExecutionResult, query: Optional[RAGQuery] = None) -> List[TelemetryAlert]`**:
+  Checks for critical hallucination findings and drawdown thresholds (>20%), firing telemetry alerts.
+
+#### Class: `AgentWorkflowIntegrationHandler`
+Enterprise facade orchestrating cache lookup, DAG execution, telemetry bridging, and Parquet feature storage.
+```python
+AgentWorkflowIntegrationHandler(
+    orchestrator: Optional[AgentSwarmOrchestrator] = None,
+    feature_store: Optional[ParquetFeatureStore] = None,
+    telemetry_collector: Optional[RiskTelemetryCollector] = None,
+    semantic_cache: Optional[SemanticCache] = None,
+    event_dispatcher: Optional[WorkflowEventDispatcher] = None,
+    message_broker: Optional[AgentMessageBroker] = None,
+)
+```
+- **`execute_and_record(query: RAGQuery, response: RAGResponse, returns: Optional[np.ndarray] = None, plan: Optional[WorkflowPlan] = None, use_cache: bool = True) -> WorkflowExecutionResult`**:
+  High-level end-to-end execution with caching, telemetry bridging, feature persistence, and pub/sub notifications.
+- **`handle_batch_workflow(queries_and_responses: List[tuple[RAGQuery, RAGResponse]], evaluation_mode: EvaluationMode = EvaluationMode.FAST) -> List[WorkflowExecutionResult]`**:
+  Batch processing across multiple query-response pairs.
+- **`get_execution_stats() -> Dict[str, Any]`**: Returns operational stats on execution count, errors, average latency, cached items, and message broker activity.
+- **`reset_stats() -> None`**: Resets runtime statistics counters.
+
+---
+
+### 14.6 Agent Protocols (`models.interfaces`)
+
+Typing protocol definitions for custom swappable swarm components:
+- **`AgentProtocol`**: Minimal interface defining `name`, `role`, `status`, and `execute(step, context)`.
+- **`AgentRegistryProtocol`**: Registry contract for agent registration and discovery.
+- **`AgentWorkflowOrchestratorProtocol`**: Contract defining `create_plan` and `execute_workflow`.
+- **`WorkflowEventDispatcherProtocol`**: Contract for pub/sub lifecycle event dispatching.
+- **`AgentMessageBrokerProtocol`**: Contract for inter-agent routing and history auditing.
+- **`AgentWorkflowIntegrationHandlerProtocol`**: Facade contract for unified execution handling.
+
 

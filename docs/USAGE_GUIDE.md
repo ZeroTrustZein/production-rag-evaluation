@@ -434,6 +434,73 @@ rag-eval mcp call-tool \
 
 ---
 
+### 2.10 Multi-Agent Swarm Orchestration Manual (`swarm` / `agent`)
+
+The `swarm` command group (aliased as `agent`) coordinates multi-agent Directed Acyclic Graph (DAG) workflows where specialized agents (`Planner`, `Auditor`, `Evaluator`, `RiskAnalyst`, `Synthesizer`) work collaboratively with parallel step execution and barrier synchronization.
+
+#### 1. Discover Registered Swarm Agents (`list-agents`)
+```bash
+# View table of registered specialized agents, lifecycle status, inbox count, and execution latency
+rag-eval swarm list-agents
+
+# Or using the 'agent' alias
+rag-eval agent list-agents
+
+# Output raw JSON representation for downstream parsing
+rag-eval swarm list-agents --json-out
+```
+
+#### 2. Generate and Inspect Workflow DAG Plan (`plan`)
+```bash
+# Preview the planned execution steps, dependencies, and execution modes
+rag-eval swarm plan \
+  -q "What were Apple's net sales in fiscal 2024?" \
+  -a "Apple reported net sales of $391.0 billion in fiscal 2024." \
+  -c "For fiscal 2024, Apple reported net sales of $391.0 billion." \
+  -t AAPL \
+  -m thorough
+
+# Save the generated plan DAG to a JSON file
+rag-eval swarm plan \
+  -q @query.txt \
+  -a @answer.txt \
+  -c @context.txt \
+  -o workflow_plan.json \
+  --json-out
+```
+
+#### 3. Execute End-to-End Swarm Workflow (`run`)
+```bash
+# Run full multi-agent workflow with parallel auditing and evaluation steps
+rag-eval swarm run \
+  -q "What was NVIDIA datacenter revenue in Q3?" \
+  -a "NVIDIA reported record datacenter revenue of $30.8 billion, up 112% year-over-year." \
+  -c "Datacenter revenue for the third quarter was $30.8 billion, an increase of 112% from a year ago." \
+  -t NVDA \
+  -p Q3-FY2025 \
+  --mode thorough \
+  --concurrency 5
+
+# Run with custom daily portfolio return series for quantitative risk modeling
+rag-eval swarm run \
+  -q "Did Tesla achieve positive automotive gross margins?" \
+  -a "Tesla achieved automotive gross margins of 17.1%." \
+  -c "Automotive gross margin excluding regulatory credits was 17.1%." \
+  -t TSLA \
+  -r "0.012,-0.008,0.015,0.004,-0.021,0.018,-0.005,0.011"
+
+# Enable strict halt-on-hallucination guardrail to abort downstream execution if critical distortions are detected
+rag-eval swarm run \
+  -q @query.txt \
+  -a @answer.txt \
+  -c @context.txt \
+  --halt-on-hallucination \
+  -o swarm_result.json \
+  --json-out
+```
+
+---
+
 ## 3. Python API Workflows & Recipes
 
 ### Workflow 1: End-to-End SEC 10-K RAG Evaluation
@@ -941,5 +1008,208 @@ result = handler.execute_tool(
 stats = handler.get_stats("rag_risk_metrics")
 print(f"Call Count: {stats['call_count']}")
 print(f"Mean Latency: {stats['mean_latency_ms']:.2f} ms")
+```
+
+---
+
+### Workflow 13: End-to-End Multi-Agent Swarm Orchestration
+
+Coordinate specialized agents (`Planner`, `Auditor`, `Evaluator`, `RiskAnalyst`, `Synthesizer`) using parallel DAG execution, inter-agent messaging, and composite health scoring.
+
+```python
+import numpy as np
+from production_rag_evaluation import (
+    create_default_orchestrator,
+    AgentWorkflowConfig,
+    RAGQuery,
+    RAGResponse,
+    DocumentChunk,
+    DocumentType,
+    EvaluationMode,
+)
+
+# 1. Configure swarm runtime parameters
+config = AgentWorkflowConfig(
+    concurrency_limit=5,
+    timeout_seconds=30.0,
+    halt_on_high_severity_hallucination=True,
+)
+orchestrator = create_default_orchestrator(config=config)
+
+# 2. Formulate financial query and retrieved disclosures
+query = RAGQuery(
+    query_id="q-nvda-101",
+    query_text="What was NVIDIA's fiscal 2025 Q3 datacenter revenue?",
+    ticker="NVDA",
+)
+chunk = DocumentChunk(
+    chunk_id="chunk-nvda-101",
+    ticker="NVDA",
+    doc_type=DocumentType.SEC_10Q,
+    text="NVIDIA reported record datacenter revenue of $30.8 billion for the third quarter of fiscal 2025, up 112% year-over-year.",
+)
+response = RAGResponse(
+    query_id="q-nvda-101",
+    generated_answer="NVIDIA reported record datacenter revenue of $30.8 billion in Q3 FY2025, reflecting a 112% increase year-over-year.",
+    retrieved_chunks=[chunk],
+)
+
+# Optional asset daily returns for portfolio risk modeling
+returns = np.array([0.025, -0.012, 0.031, 0.005, -0.018, 0.022, -0.004])
+
+# 3. Compile DAG workflow plan
+plan = orchestrator.create_plan(
+    query=query,
+    response=response,
+    returns=returns,
+    evaluation_mode=EvaluationMode.THOROUGH,
+)
+print(f"Constructed Plan ID: {plan.plan_id} with {len(plan.steps)} DAG steps:")
+for step in plan.steps:
+    print(f"  - [{step.mode.value.upper()}] {step.name} -> {step.agent_role.value}")
+
+# 4. Execute multi-agent swarm workflow
+result = orchestrator.execute_workflow(
+    query=query,
+    response=response,
+    returns=returns,
+    plan=plan,
+)
+
+print(f"\nWorkflow Status: {result.status.value}")
+print(f"Total Latency: {result.total_execution_time_ms:.2f} ms")
+print(f"Synthesizer Summary: {result.summary}")
+print(f"Recommendations: {result.recommendations}")
+if result.metrics:
+    print(f"Faithfulness Score: {result.metrics.faithfulness_score:.2%}")
+if result.risk_metrics:
+    print(f"Sharpe Ratio: {result.risk_metrics.sharpe_ratio:.2f}")
+    print(f"Max Drawdown: {result.risk_metrics.max_drawdown:.2%}")
+```
+
+---
+
+### Workflow 14: Enterprise Agent Integration: Event Pub/Sub, Feature Storage & Telemetry Alerting
+
+Use `AgentWorkflowIntegrationHandler` to seamlessly bind swarm execution to real-time pub/sub notifications, Apache Parquet feature store persistence, rolling metric telemetry, and semantic caching.
+
+```python
+from pathlib import Path
+from production_rag_evaluation import (
+    AgentWorkflowIntegrationHandler,
+    WorkflowEventDispatcher,
+    AgentMessageBroker,
+    ParquetFeatureStore,
+    RiskTelemetryCollector,
+    SemanticCache,
+    RAGQuery,
+    RAGResponse,
+    DocumentChunk,
+    DocumentType,
+    EvaluationMode,
+)
+
+# 1. Initialize event dispatcher and subscribe to workflow lifecycle events
+dispatcher = WorkflowEventDispatcher()
+
+
+def on_lifecycle_event(event_name: str, payload: dict) -> None:
+    print(f"[SWARM BUS] Event: {event_name} | Payload: {payload}")
+
+
+# Subscribe to step completion and workflow finalization events
+dispatcher.subscribe("step_completed", on_lifecycle_event)
+dispatcher.subscribe("workflow_completed", on_lifecycle_event)
+
+# 2. Setup storage, telemetry, and cache subsystems
+feature_store = ParquetFeatureStore(base_path=Path("./data/feature_store"))
+telemetry_collector = RiskTelemetryCollector()
+semantic_cache = SemanticCache(max_entries=500, ttl_seconds=3600)
+message_broker = AgentMessageBroker(max_history=500)
+
+# 3. Instantiate enterprise integration handler
+handler = AgentWorkflowIntegrationHandler(
+    feature_store=feature_store,
+    telemetry_collector=telemetry_collector,
+    semantic_cache=semantic_cache,
+    event_dispatcher=dispatcher,
+    message_broker=message_broker,
+)
+
+# 4. Execute workflow with caching and persistence
+query = RAGQuery(query_id="q-aapl-corp", query_text="What were Apple's services revenues?", ticker="AAPL")
+chunk = DocumentChunk(
+    chunk_id="chunk-services",
+    ticker="AAPL",
+    doc_type=DocumentType.SEC_10K,
+    text="Services revenue was $96.2 billion for fiscal year 2024, compared to $85.2 billion in 2023.",
+)
+response = RAGResponse(
+    query_id="q-aapl-corp",
+    generated_answer="Apple reported services revenues of $96.2 billion for fiscal 2024.",
+    retrieved_chunks=[chunk],
+)
+
+result = handler.execute_and_record(
+    query=query,
+    response=response,
+    use_cache=True,
+)
+
+# 5. Inspect handler execution statistics and audit history
+stats = handler.get_execution_stats()
+print(f"\nExecution Stats: {stats}")
+print(f"Message Broker Total Messages: {message_broker.total_messages}")
+for msg in message_broker.get_history():
+    print(f"  [{msg.sender} -> {msg.receiver}]: {msg.content}")
+```
+
+---
+
+### Workflow 15: Executing Multi-Agent Swarms via MCP (`rag_swarm_evaluate`)
+
+Invoke the end-to-end multi-agent swarm evaluator as an MCP tool via JSON-RPC 2.0 communication.
+
+```python
+import json
+from production_rag_evaluation.mcp import create_mcp_server, MCPConfig, MCPTransport
+
+# 1. Initialize MCP server
+server = create_mcp_server(
+    config=MCPConfig(server_name="financial-rag-agent", transport=MCPTransport.STDIO),
+    enable_session_handler=True,
+)
+
+# 2. Construct JSON-RPC 2.0 request invoking rag_swarm_evaluate
+request_payload = {
+    "jsonrpc": "2.0",
+    "id": "swarm-req-1",
+    "method": "tools/call",
+    "params": {
+        "name": "rag_swarm_evaluate",
+        "arguments": {
+            "query_text": "What were Microsoft Cloud revenues in Q1?",
+            "generated_answer": "Microsoft Cloud quarterly revenue reached $38.9 billion, up 22% year-over-year.",
+            "context_chunks": [
+                "Microsoft Cloud revenue was $38.9 billion, up 22% (up 22% in constant currency) year-over-year."
+            ],
+            "ticker": "MSFT",
+            "mode": "THOROUGH",
+            "returns": [0.015, -0.005, 0.012, 0.008, -0.010, 0.020],
+        },
+    },
+}
+
+# 3. Handle message via server dispatcher
+raw_response = server.handle_message(json.dumps(request_payload))
+response_dict = json.loads(raw_response)
+
+# 4. Parse structured swarm evaluation outcome
+tool_result = json.loads(response_dict["result"]["content"][0]["text"])
+print(f"Workflow ID: {tool_result['workflow_id']}")
+print(f"Status: {tool_result['status']}")
+print(f"Synthesizer Summary: {tool_result['summary']}")
+print(f"Recommendations: {tool_result['recommendations']}")
+print(f"Composite Health Score: {tool_result['composite_health_score']}")
 ```
 
