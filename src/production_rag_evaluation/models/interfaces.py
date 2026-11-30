@@ -2,13 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Dict,
+    List,
+    Optional,
+    Protocol,
+    Tuple,
+    runtime_checkable,
+)
 
 import numpy as np
 
 from production_rag_evaluation.models.schemas import (
     DocumentChunk,
     EvaluationMetrics,
+    EvaluationMode,
     HallucinationFinding,
     MonteCarloStressResult,
     RAGQuery,
@@ -16,6 +27,33 @@ from production_rag_evaluation.models.schemas import (
     RiskMetrics,
     TelemetryReport,
 )
+
+if TYPE_CHECKING:
+    from production_rag_evaluation.agents.base import AgentRegistry, BaseAgent
+    from production_rag_evaluation.agents.models import (
+        AgentMessage,
+        AgentRole,
+        WorkflowExecutionResult,
+        WorkflowPlan,
+        WorkflowStep,
+    )
+    from production_rag_evaluation.features.models import (
+        CompactionResult,
+        FeatureDefinition,
+        FeatureDriftReport,
+        FeatureGroup,
+        FeatureRecord,
+        FeatureSchema,
+        SchemaValidationResult,
+        StreamingBatchStats,
+    )
+    from production_rag_evaluation.mcp.models import (
+        MCPPrompt,
+        MCPResource,
+        MCPSession,
+        MCPTool,
+        ToolCallResult,
+    )
 
 
 @runtime_checkable
@@ -209,13 +247,13 @@ class FeatureStoreProtocol(Protocol):
 
     def write_records(
         self,
-        records: List[Any],
+        records: List[FeatureRecord],
         compression: str = "snappy",
     ) -> int:
         """Persist a batch of feature records."""
         ...
 
-    def count_records(self, group: Optional[Any] = None) -> int:
+    def count_records(self, group: Optional[FeatureGroup] = None) -> int:
         """Count total persisted records."""
         ...
 
@@ -227,7 +265,7 @@ class FeatureStoreProtocol(Protocol):
         self,
         entity_ids: List[str],
         feature_names: Optional[List[str]] = None,
-        group: Optional[Any] = None,
+        group: Optional[FeatureGroup] = None,
     ) -> Dict[str, Dict[str, Any]]:
         """Retrieve real-time features for entity IDs."""
         ...
@@ -237,15 +275,15 @@ class FeatureStoreProtocol(Protocol):
 class StreamingPipelineProtocol(Protocol):
     """Contract for streaming feature extraction and ingestion pipelines."""
 
-    def ingest(self, item: Any) -> Optional[Any]:
+    def ingest(self, item: Any) -> Optional[FeatureRecord]:
         """Ingest single item and extract features."""
         ...
 
-    def ingest_batch(self, items: List[Any]) -> List[Any]:
+    def ingest_batch(self, items: List[Any]) -> List[FeatureRecord]:
         """Ingest multiple items."""
         ...
 
-    def flush(self) -> Any:
+    def flush(self) -> StreamingBatchStats:
         """Flush buffer to durable storage."""
         ...
 
@@ -258,19 +296,19 @@ class StreamingPipelineProtocol(Protocol):
 class FeatureRegistryProtocol(Protocol):
     """Contract for feature schema and catalog registries."""
 
-    def register_schema(self, schema: Any) -> None:
+    def register_schema(self, schema: FeatureSchema) -> None:
         """Register or update a schema specification."""
         ...
 
-    def get_schema(self, group: Any) -> Optional[Any]:
+    def get_schema(self, group: FeatureGroup) -> Optional[FeatureSchema]:
         """Retrieve schema for a feature group."""
         ...
 
-    def list_definitions(self, group: Optional[Any] = None) -> List[Any]:
+    def list_definitions(self, group: Optional[FeatureGroup] = None) -> List[FeatureDefinition]:
         """List registered feature definitions."""
         ...
 
-    def validate_record(self, record: Any, strict: bool = False) -> Any:
+    def validate_record(self, record: FeatureRecord, strict: bool = False) -> SchemaValidationResult:
         """Validate a feature record against registered schema."""
         ...
 
@@ -281,20 +319,20 @@ class EvaluationFeatureHandlerProtocol(Protocol):
 
     def handle_evaluation(
         self,
-        query: Any,
-        response: Any,
-        metrics: Any,
+        query: RAGQuery,
+        response: RAGResponse,
+        metrics: EvaluationMetrics,
         flush_immediately: bool = False,
-    ) -> List[Any]:
+    ) -> List[FeatureRecord]:
         """Ingest evaluation pass artifacts into the feature store."""
         ...
 
     def handle_batch_evaluations(
         self,
-        pairs: List[Tuple[Any, Any]],
-        metrics_list: List[Any],
+        pairs: List[Tuple[RAGQuery, RAGResponse]],
+        metrics_list: List[EvaluationMetrics],
         flush_immediately: bool = True,
-    ) -> List[Any]:
+    ) -> List[FeatureRecord]:
         """Ingest batch evaluation results into the feature store."""
         ...
 
@@ -305,10 +343,10 @@ class FeatureCompactionProtocol(Protocol):
 
     def compact_group(
         self,
-        group: Any,
+        group: FeatureGroup,
         ttl_seconds: Optional[float] = None,
         compression: str = "snappy",
-    ) -> Any:
+    ) -> CompactionResult:
         """Compact a single feature group partition."""
         ...
 
@@ -316,7 +354,7 @@ class FeatureCompactionProtocol(Protocol):
         self,
         ttl_seconds: Optional[float] = None,
         compression: str = "snappy",
-    ) -> Dict[Any, Any]:
+    ) -> Dict[FeatureGroup, CompactionResult]:
         """Compact all feature group partitions."""
         ...
 
@@ -328,10 +366,10 @@ class FeatureDriftDetectorProtocol(Protocol):
     def detect_feature_drift(
         self,
         feature_name: str,
-        group: Any,
-        current_records: Optional[List[Any]] = None,
+        group: FeatureGroup,
+        current_records: Optional[List[FeatureRecord]] = None,
         psi_threshold: float = 0.25,
-    ) -> Any:
+    ) -> FeatureDriftReport:
         """Detect distribution shift for a specific feature."""
         ...
 
@@ -353,11 +391,11 @@ class MCPServerProtocol(Protocol):
 class MCPToolRegistryProtocol(Protocol):
     """Contract for MCP tool registration and invocation."""
 
-    def register(self, tool: Any) -> None:
+    def register(self, tool: MCPTool) -> None:
         """Register a new tool definition."""
         ...
 
-    def get(self, name: str) -> Optional[Any]:
+    def get(self, name: str) -> Optional[MCPTool]:
         """Retrieve tool definition by name."""
         ...
 
@@ -365,7 +403,7 @@ class MCPToolRegistryProtocol(Protocol):
         """Return all registered tools formatted per MCP specification."""
         ...
 
-    def call(self, name: str, arguments: Dict[str, Any]) -> Any:
+    def call(self, name: str, arguments: Dict[str, Any]) -> ToolCallResult:
         """Dispatch a tool call by name with provided arguments."""
         ...
 
@@ -376,13 +414,13 @@ class MCPResourceRegistryProtocol(Protocol):
 
     def register(
         self,
-        resource: Any,
-        provider: Optional[Any] = None,
+        resource: MCPResource,
+        provider: Optional[Callable[[], str]] = None,
     ) -> None:
         """Register a resource representation and optional dynamic provider."""
         ...
 
-    def get(self, uri: str) -> Optional[Any]:
+    def get(self, uri: str) -> Optional[MCPResource]:
         """Fetch static resource record by URI."""
         ...
 
@@ -399,11 +437,11 @@ class MCPResourceRegistryProtocol(Protocol):
 class MCPPromptRegistryProtocol(Protocol):
     """Contract for MCP prompt template management."""
 
-    def register(self, prompt: Any) -> None:
+    def register(self, prompt: MCPPrompt) -> None:
         """Register a new MCP prompt template."""
         ...
 
-    def get(self, name: str) -> Optional[Any]:
+    def get(self, name: str) -> Optional[MCPPrompt]:
         """Fetch prompt definition by name."""
         ...
 
@@ -420,7 +458,7 @@ class MCPPromptRegistryProtocol(Protocol):
 class MCPIntegrationHandlerProtocol(Protocol):
     """Contract for MCP integration pipeline with telemetry and storage."""
 
-    def execute_tool(self, tool_name: str, arguments: Dict[str, Any]) -> Any:
+    def execute_tool(self, tool_name: str, arguments: Dict[str, Any]) -> ToolCallResult:
         """Execute tool with telemetry tracking."""
         ...
 
@@ -441,7 +479,7 @@ class MCPSessionHandlerProtocol(Protocol):
         self,
         client_info: Optional[Dict[str, Any]] = None,
         auth_token: Optional[str] = None,
-    ) -> Any:
+    ) -> MCPSession:
         """Create and track an active client session."""
         ...
 
@@ -463,7 +501,7 @@ class AgentProtocol(Protocol):
         """Agent identifier."""
         ...
 
-    def execute(self, step: Any, context: Dict[str, Any]) -> Dict[str, Any]:
+    def execute(self, step: WorkflowStep, context: Dict[str, Any]) -> Dict[str, Any]:
         """Execute assigned workflow step."""
         ...
 
@@ -472,11 +510,11 @@ class AgentProtocol(Protocol):
 class AgentRegistryProtocol(Protocol):
     """Contract for agent directory and resolution registry."""
 
-    def register(self, agent: Any) -> None:
+    def register(self, agent: BaseAgent) -> None:
         """Register an agent."""
         ...
 
-    def get(self, name: str) -> Optional[Any]:
+    def get(self, name: str) -> Optional[BaseAgent]:
         """Fetch agent by name."""
         ...
 
@@ -494,8 +532,8 @@ class AgentWorkflowOrchestratorProtocol(Protocol):
         query: RAGQuery,
         response: RAGResponse,
         returns: Optional[np.ndarray] = None,
-        evaluation_mode: Any = ...,
-    ) -> Any:
+        evaluation_mode: EvaluationMode = ...,
+    ) -> WorkflowPlan:
         """Construct multi-agent workflow plan."""
         ...
 
@@ -504,8 +542,8 @@ class AgentWorkflowOrchestratorProtocol(Protocol):
         query: RAGQuery,
         response: RAGResponse,
         returns: Optional[np.ndarray] = None,
-        plan: Optional[Any] = None,
-    ) -> Any:
+        plan: Optional[WorkflowPlan] = None,
+    ) -> WorkflowExecutionResult:
         """Execute multi-agent workflow to completion."""
         ...
 
@@ -527,7 +565,7 @@ class WorkflowEventDispatcherProtocol(Protocol):
 class AgentMessageBrokerProtocol(Protocol):
     """Contract for inter-agent message routing and history tracking."""
 
-    def route_message(self, message: Any, registry: Any) -> bool:
+    def route_message(self, message: AgentMessage, registry: AgentRegistry) -> bool:
         """Route message to recipient inbox or broadcast across swarm."""
         ...
 
@@ -535,8 +573,8 @@ class AgentMessageBrokerProtocol(Protocol):
         self,
         sender: Optional[str] = None,
         receiver: Optional[str] = None,
-        role: Optional[Any] = None,
-    ) -> List[Any]:
+        role: Optional[AgentRole] = None,
+    ) -> List[AgentMessage]:
         """Fetch filtered message exchange history."""
         ...
 
@@ -550,9 +588,9 @@ class AgentWorkflowIntegrationHandlerProtocol(Protocol):
         query: RAGQuery,
         response: RAGResponse,
         returns: Optional[np.ndarray] = None,
-        plan: Optional[Any] = None,
+        plan: Optional[WorkflowPlan] = None,
         use_cache: bool = True,
-    ) -> Any:
+    ) -> WorkflowExecutionResult:
         """Execute workflow and record features, telemetry, and metrics."""
         ...
 
