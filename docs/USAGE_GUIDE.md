@@ -1137,7 +1137,9 @@ handler = AgentWorkflowIntegrationHandler(
 )
 
 # 4. Execute workflow with caching and persistence
-query = RAGQuery(query_id="q-aapl-corp", query_text="What were Apple's services revenues?", ticker="AAPL")
+query = RAGQuery(
+    query_id="q-aapl-corp", query_text="What were Apple's services revenues?", ticker="AAPL"
+)
 chunk = DocumentChunk(
     chunk_id="chunk-services",
     ticker="AAPL",

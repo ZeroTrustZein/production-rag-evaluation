@@ -88,7 +88,8 @@ jobs:
 
       - name: Run tests with pytest and coverage
         run: |
-          pytest --cov=production_rag_evaluation --cov-report=xml --cov-report=term-missing
+          # Path-based source: --cov=<module> re-imports via find_spec, which breaks numpy>=2.4 (coveragepy#1925)
+          pytest --cov=src --cov-report=xml --cov-report=term-missing
 
       - name: Upload coverage report
         uses: actions/upload-artifact@v4

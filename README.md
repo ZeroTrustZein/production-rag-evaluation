@@ -411,7 +411,7 @@ The repository enforces strict code quality and test coverage standards:
 
 ```bash
 # Run unit and integration tests with coverage report
-python -m pytest --cov=production_rag_evaluation
+python -m pytest --cov=src
 
 # Run static type checking
 python -m mypy src
