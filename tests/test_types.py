@@ -713,6 +713,22 @@ class TestMCPModels:
         assert res.isError is False
         assert res.content[0]["text"] == "ok"
 
+    def test_mcp_tool_model_dict_parameters_build_schema(self) -> None:
+        tool = MCPTool(
+            name="rag_eval",
+            description="Evaluate RAG",
+            parameters=[
+                {"name": "query", "type": "string", "description": "Query text"},
+                {"name": "mode", "type": "string", "required": False},
+            ],
+        )
+        assert tool.inputSchema["properties"]["query"] == {
+            "type": "string",
+            "description": "Query text",
+        }
+        assert tool.inputSchema["properties"]["mode"] == {"type": "string"}
+        assert tool.inputSchema["required"] == ["query"]
+
     def test_mcp_resource_model(self) -> None:
         res = MCPResource(
             uri="rag://health",

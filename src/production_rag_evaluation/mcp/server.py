@@ -6,7 +6,7 @@ import argparse
 import json
 import logging
 import sys
-from typing import Any, Dict, Optional, Union
+from typing import TYPE_CHECKING, Any, Dict, Optional, Union
 
 from production_rag_evaluation.mcp.models import (
     MCP_PROTOCOL_VERSION,
@@ -21,6 +21,9 @@ from production_rag_evaluation.mcp.resources import (
     get_default_resource_registry,
 )
 from production_rag_evaluation.mcp.tools import MCPToolRegistry, get_default_tool_registry
+
+if TYPE_CHECKING:
+    from production_rag_evaluation.mcp.handlers import MCPSessionHandler
 
 logger = logging.getLogger(__name__)
 
@@ -39,16 +42,16 @@ class MCPServer:
         self.tool_registry = tool_registry or get_default_tool_registry()
         self.resource_registry = resource_registry or get_default_resource_registry()
         self.prompt_registry = prompt_registry or get_default_prompt_registry()
-        self._session_handler: Optional[Any] = None
+        self._session_handler: Optional[MCPSessionHandler] = None
         self._is_initialized = False
 
     @property
-    def session_handler(self) -> Optional[Any]:
+    def session_handler(self) -> Optional[MCPSessionHandler]:
         """Access associated session handler if configured."""
         return self._session_handler
 
     @session_handler.setter
-    def session_handler(self, handler: Any) -> None:
+    def session_handler(self, handler: Optional[MCPSessionHandler]) -> None:
         self._session_handler = handler
 
     def handle_request(self, request_dict: Dict[str, Any]) -> Optional[Dict[str, Any]]:

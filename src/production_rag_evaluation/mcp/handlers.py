@@ -6,7 +6,7 @@ import json
 import logging
 import time
 import uuid
-from typing import Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 from production_rag_evaluation.features.models import FeatureGroup, FeatureRecord
 from production_rag_evaluation.features.store import ParquetFeatureStore
@@ -20,6 +20,9 @@ from production_rag_evaluation.mcp.models import (
 )
 from production_rag_evaluation.mcp.tools import MCPToolRegistry, get_default_tool_registry
 from production_rag_evaluation.models.schemas import EvaluationMetrics
+
+if TYPE_CHECKING:
+    from production_rag_evaluation.mcp.server import MCPServer
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +149,7 @@ class MCPIntegrationHandler:
         telemetry_collector: Optional[RiskTelemetryCollector] = None,
         feature_store: Optional[ParquetFeatureStore] = None,
         notification_dispatcher: Optional[MCPNotificationDispatcher] = None,
-        server: Optional[Any] = None,
+        server: Optional[MCPServer] = None,
     ) -> None:
         self.tool_registry = tool_registry or get_default_tool_registry()
         self.telemetry_collector = telemetry_collector

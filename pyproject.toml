@@ -68,8 +68,5 @@ omit = ["tests/*"]
 [tool.mypy]
 mypy_path = "src"
 plugins = ["pydantic.mypy"]
-check_untyped_defs = true
-disallow_untyped_defs = false
+strict = true
 ignore_missing_imports = true
-warn_unused_ignores = false
-warn_redundant_casts = true
