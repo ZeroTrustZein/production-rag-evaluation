@@ -66,6 +66,9 @@ venv.bak/
 *~
 .DS_Store
 
+# Agent lanes
+.lane/
+
 # Temporary outputs
 temp/
 tmp/
