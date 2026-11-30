@@ -321,6 +321,20 @@ class TestEvaluationGraphDAG:
         assert m_audit.metadata["evaluation_mode"] == "AUDIT"
         assert len(m_audit.claim_verifications) > 0
 
+    def test_decimal_amounts_not_split_into_claims(self, sample_chunk_apple: DocumentChunk) -> None:
+        graph = EvaluationGraph()
+        q = RAGQuery(query_id="q-decimal", query_text="What were net sales?", ticker="AAPL")
+        r = RAGResponse(
+            query_id="q-decimal",
+            generated_answer="Apple reported net sales of $391.0 billion.",
+            retrieved_chunks=[sample_chunk_apple],
+        )
+        metrics = graph.run(q, r, mode=EvaluationMode.AUDIT)
+        assert metrics.metadata["total_claims"] == 1
+        assert len(metrics.claim_verifications) == 1
+        assert metrics.claim_verifications[0].status == ClaimStatus.VERIFIED
+        assert "$391.0 billion" in metrics.claim_verifications[0].claim_text
+
     def test_evaluation_state_initialization(self, sample_chunk_apple: DocumentChunk) -> None:
         q = RAGQuery(query_id="q-state", query_text="Query text", ticker="AAPL")
         r = RAGResponse(query_id="q-state", generated_answer="Sample answer")

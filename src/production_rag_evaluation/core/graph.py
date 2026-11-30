@@ -101,7 +101,7 @@ class EvaluationGraph:
 
     def _extract_claims(self, state: EvaluationState) -> None:
         text = state.response.generated_answer.strip()
-        raw = [c.strip() for c in text.split(".") if len(c.strip()) > 8]
+        raw = [c.strip() for c in re.split(r"(?<=[.!?])\s+", text) if len(c.strip()) > 8]
         state.claims = raw if raw else [text]
         state.execution_trace.append("extract_claims")
 
