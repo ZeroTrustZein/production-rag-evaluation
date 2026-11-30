@@ -308,7 +308,9 @@ class FeatureRegistryProtocol(Protocol):
         """List registered feature definitions."""
         ...
 
-    def validate_record(self, record: FeatureRecord, strict: bool = False) -> SchemaValidationResult:
+    def validate_record(
+        self, record: FeatureRecord, strict: bool = False
+    ) -> SchemaValidationResult:
         """Validate a feature record against registered schema."""
         ...
 
